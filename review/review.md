@@ -41,7 +41,9 @@
 
 ### Регрессионные тесты
 
-Тесты хорошие. Покрывают большинство сценариев использования функций. При сборке на master-ветке тест 11_type_edge не проходит. Это связано с изменением формата ошибки на текущей версии СУБД. Часть вывода:
+#### Ошибка при выполнении тестов
+
+При сборке на master-ветке тест 11_type_edge не проходит. Это связано с изменением формата ошибки на текущей версии СУБД. Часть вывода:
 ```
 #  ERROR:  function array_union(integer[], text[]) does not exist
 #  LINE 1: SELECT array_union(ARRAY[1,2], ARRAY['1','2']);
@@ -51,7 +53,22 @@
 # +HINT:  You might need to add explicit type casts.
 ```
 
-Предложение: Добавление альтернативных вариантов ожидаемых результатов тестов для соответствия текущей версии СУБД. Добавление тестов для каждой функции (а не только их части) в блоки 02_text, 06_error_ndim, 07_error_null_elem, 08_null_arg, 09_bool, 10_text_edge, 11_type_edge.
+Предложение: Добавление альтернативных вариантов ожидаемых результатов тестов для соответствия текущей версии СУБД. 
+
+#### Покрытие тестов
+
+Тесты хорошие, однако не покрывают все функции. А именно:
+- в 02_text отсутствуют array_except, array_symmetric_difference
+- в 04_duplicates отсутствуют array_except, array_symmetric_difference
+- в 05_full_match отсутствует array_union
+- в 06_error_ndim отсутствуют array_intersection, array_union, array_except, array_symmetric_difference
+- в 07_error_null_elem отсутствуют array_intersection, array_unique, array_except, array_symmetric_difference
+- в 08_null_arg отсутствуют array_intersection, array_except, array_symmetric_difference
+- в 09_bool отсутствуют array_union, array_except, array_symmetric_difference
+- в 10_text_edge отсутствуют array_union, array_except, array_symmetric_difference
+- в 11_type_edge отсутствуют array_symmetric_difference
+
+Предложение: Добавление тестов для каждой функции в блоки 02_text, 04_duplicates, 05_full_match, 06_error_ndim, 07_error_null_elem,08_null_arg, 09_bool, 10_text_edge, 11_type_edge.
 
 ### TAP-тесты
 
@@ -105,21 +122,44 @@ PG_RETURN_ARRAYTYPE_P(construct_empty_array(ARR_ELEMTYPE(a)));
 
 Предложение: Добавить во всех функциях PG_FREE_IF_COPY, для всех аргументов типа массив.
 
+### Некорректное выделении памяти через palloc
+В функциях array_symmetric_difference и array_union при больших размерах массивов функция падает с ошибкой. Пример вывода:
+```
+postgres=# SELECT array_symmetric_difference(array_fill(1::int, ARRAY[100000000]), array_fill(1::int, ARRAY[100000000]));
+ERROR:  invalid memory alloc request size 1600000008
+postgres=# SELECT array_union(array_fill(1::int, ARRAY[100000000]), array_fill(1::int, ARRAY[100000000]));
+ERROR:  invalid memory alloc request size 1600000008
+```
+
+Предложение: Задать явно ограничение по числу элементов во входных массивах
+
 ## Архитектурные решения
 
 ### Соответствие дизайн-документу
 
 В дизайн-документе предложено использование hash-таблиц для сравнений значений в массивах, однако в текущей реализации функций используется линейный проход по массивам. В целом интересное решение, однако требует уточнений перекроет ли дополнительная производительность при поиске накладные расходы на создание hash-таблицы.
 
-### static bool contains(...)
+### Segfault при использовании типов без поддержки оператора равенства
 
-Функция использует оператор равенства полученный из кэша при помощи lookup_type_cache. Хороший подход, позволяет получать операторы сравнения для большинства типов, без явного их создания. Однако, при передачи в функцию массива с типом элементов, оператор равенства для которых не определен, исполнение упадет. Пример:
+Функция contains(...) использует оператор равенства полученный из кэша при помощи lookup_type_cache. Хороший подход, позволяет получать операторы сравнения для большинства типов. Однако, при передачи в функцию массива с типом элементов, оператор равенства для которых не определен, исполнение упадет. Примеры:
 ```
 postgres=# SELECT array_intersection(ARRAY['{"a": 10}']::json[], ARRAY['{"a": 10}']::json[]);
 server closed the connection unexpectedly
         This probably means the server terminated abnormally
         before or while processing the request.
+The connection to the server was lost. Attempting reset: Failed.
+The connection to the server was lost. Attempting reset: Failed.
 ```
+```
+postgres=# SELECT array_unique(ARRAY['{"a": 10}', '{"b": 4}']::json[]);
+server closed the connection unexpectedly
+        This probably means the server terminated abnormally
+        before or while processing the request.
+The connection to the server was lost. Attempting reset: Failed.
+The connection to the server was lost. Attempting reset: Failed.
+```
+
+Аналогичный вывод при использовании array_union, array_except, array_symmetric_difference с аргументами того же типа.
 
 Предложение: Добавить явную проверку на корректность Oid полученного оператора равенства и выход с ошибкой, при его отсутствии. Либо жестко задать допустимые типы в массивах, для защиты от передачи типа без оператора равенства.
 
@@ -145,9 +185,8 @@ array_symmetric_difference - Функция хорошая, поставленн
 
 Расширение хорошее, но перед слиянием с master-веткой требует исправления критических недостатков:
 - [Сборка расширения](#сборка-расширения)
-- [Регрессионные тесты](#регрессионные-тесты)
-- [TAP-тесты](#tap-тесты)
+- [Тесты](#тесты)
 - [Работа с памятью](#работа-с-памятью)
-- [Проверка наличия оператора сравнения](#static-bool-contains)
+- [Segfault при использовании типов без поддержки оператора равенства](#segfault-при-использовании-типов-без-поддержки-оператора-равенства)
 
 Основным вопросом является структура проекта, не позволяющая собрать расширение тривиальным способом.
