@@ -66,14 +66,14 @@
 - в 08_null_arg отсутствуют array_intersection, array_except, array_symmetric_difference
 - в 09_bool отсутствуют array_union, array_except, array_symmetric_difference
 - в 10_text_edge отсутствуют array_union, array_except, array_symmetric_difference
-- в 11_type_edge отсутствуют array_symmetric_difference
+- в 11_type_edge отсутствует array_symmetric_difference
 
 Предложение: Добавление тестов для каждой функции в блоки 02_text, 04_duplicates, 05_full_match, 06_error_ndim, 07_error_null_elem,08_null_arg, 09_bool, 10_text_edge, 11_type_edge.
 
 ### TAP-тесты
 
 #### Неверное имя директории
-Директория с тестами названа tap/, а не t/, что не позволяет их использование без вмешательства в структуру проекта.
+Директория с тестами названа tap/, а не t/, что не позволяет их использовать без вмешательства в структуру проекта.
 
 Предложение: Замена директории с tap/ на t/. Указание в Makefile полного перечня тестов, вместо TAP_TESTS = 1 для соответствия последним стандартам.
 
